@@ -20,7 +20,7 @@ A ubot is an `AGENTS.md` (who the agent is and how it works) plus `skills/`, opt
 
 ## Stack
 
-100% Cloudflare: **Workers** (runtime), **D1** (accounts, ubots, shares), **R2** (`AGENTS.md` and skills), **KV** (OAuth state).
+100% Cloudflare: **Workers** (runtime), **D1** (accounts, ubots, shares, `AGENTS.md` and skills), **KV** (OAuth state).
 Built with [`@cloudflare/workers-oauth-provider`](https://github.com/cloudflare/workers-oauth-provider), the [`agents`](https://github.com/cloudflare/agents) MCP handler, Better Auth and `marked`. No build step, plain JavaScript.
 
 ## Run locally
@@ -51,7 +51,7 @@ npm run check
 ```sh
 npx wrangler login
 npx wrangler secret put BETTER_AUTH_SECRET
-npm run deploy        # D1, R2 and KV are provisioned on first deploy
+npm run deploy        # D1 and KV are provisioned on first deploy
 npm run db:remote     # create the D1 schema in production
 ```
 

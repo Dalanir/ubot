@@ -211,6 +211,8 @@ assert.match(mdRes.headers.get("content-security-policy"), /default-src 'none'/)
 assert.equal((await fetch(`${BASE}/blob?k=x`, { redirect: "manual" })).status, 303);                                      // signed links gone (login redirect)
 assert.equal((await web(alice.cookie, `/u/${webId}`, { action: "delete" })).headers.get("location"), "/");
 assert.equal(await A.status(`/mcp/${webId}`), 404);
+assert.ok(!(await call(a0, "create_ubot", { id: webId, agents_md: "---\nname: Re\n---\nx" })).err); // same id again
+assert.doesNotMatch((await call(await A.connect(`/mcp/${webId}`), "list_files")).text, /skills\/doc/); // old docs cascaded away
 
 const prompts = (await a0.listPrompts()).prompts.map((x) => x.name);
 assert.ok(prompts.includes(`ubot-${marcel}`) && prompts.includes(`ubot-${pixel}`));

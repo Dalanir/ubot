@@ -1,6 +1,6 @@
 // Domain: ubots, spaces, shares, settings. Used by both the MCP server and the web pages.
-// D1: ubots (owner), shares (read-only, live), settings (default ubot, ask-at-start). R2 stores text only:
-//   ubot/<ubotId>/AGENTS.md, ubot/<ubotId>/skills/<name>/..., user/<userId>/common/skills/<name>/...
+// D1: ubots (owner), shares (read-only, live), settings (default ubot, ask-at-start), docs (text files:
+//   a ubot's AGENTS.md and skills/<name>/..., a user's common skills/<name>/...).
 // Paths seen by agents and the web: "ubot/..." (a ubot's space) and "common/..." (the current user's common space).
 // Any other file (code, docs, data) lives in the ubot's GitHub repo, not here.
 
@@ -29,8 +29,8 @@ export async function starterUbot(env, userId) {
   await env.DB.batch([
     env.DB.prepare("INSERT INTO ubots (id, owner_id) VALUES (?, ?)").bind(id, userId),
     env.DB.prepare("INSERT INTO settings (user_id, default_ubot) VALUES (?, ?)").bind(userId, id),
+    env.DB.prepare("INSERT INTO docs (ubot_id, path, content) VALUES (?, 'AGENTS.md', ?)").bind(id, agentsMd(STARTER)),
   ]);
-  await env.FILES.put(`ubot/${id}/AGENTS.md`, agentsMd(STARTER), { httpMetadata: { contentType: "text/markdown" } });
 }
 
 // Everything one user can see and do. Throws Error with a user-facing French message on refusal.
@@ -56,13 +56,15 @@ export async function openRepo(env, userId) {
     if (!u.owned) throw new Error(`Ubot partagé par ${u.owner_name} : lecture seule.`);
     return u;
   };
-  const prefixes = (ubot) => ({ ...(ubot && { ubot: `ubot/${ubot.id}/` }), common: `user/${userId}/common/` });
+  // Space root → [owner column in docs, owner id]. Column names are constants, safe to interpolate in SQL.
+  const spaces = (ubot) => ({ ...(ubot && { ubot: ["ubot_id", ubot.id] }), common: ["user_id", userId] });
 
-  // "ubot/files/x.md" / "common/skills/y/SKILL.md" → R2 key, after access checks. ubot may be null for common/ paths.
+  // "ubot/skills/x/SKILL.md" / "common/skills/y/SKILL.md" → { col, owner, path } in docs, after access checks.
+  // ubot may be null for common/ paths.
   const key = (ubot, path, write) => {
     const [root, ...rest] = String(path).replace(/^\/+/, "").split("/");
-    const prefix = prefixes(ubot)[root];
-    if (!prefix || !rest.length || rest.some((p) => p === "" || p === "." || p === "..")) {
+    const space = spaces(ubot)[root];
+    if (!space || !rest.length || rest.some((p) => p === "" || p === "." || p === "..")) {
       throw new Error("Chemin invalide. Format : ubot/... ou common/...");
     }
     const sub = rest.join("/");
@@ -70,7 +72,7 @@ export async function openRepo(env, userId) {
       throw new Error("Seuls ubot/AGENTS.md et skills/<nom>/... sont stockés ici. Les autres fichiers vont dans le repo GitHub du ubot.");
     }
     if (write && root === "ubot") owned(ubot.id);
-    return prefix + rest.join("/");
+    return { col: space[0], owner: space[1], path: sub };
   };
 
   const claim = async (id, forkedFrom = null) => {
@@ -87,63 +89,61 @@ export async function openRepo(env, userId) {
     userId, ubots, settings, defaultId, pick,
 
     async persona(id) {
-      const md = (await (await env.FILES.get(`ubot/${pick(id).id}/AGENTS.md`))?.text()) ?? "";
+      const md = (await db.prepare("SELECT content FROM docs WHERE ubot_id = ? AND path = 'AGENTS.md'").bind(pick(id).id).first("content")) ?? "";
       const { meta, body } = frontmatter(md);
       return { name: meta.name || id, avatar: meta.avatar || "🤖", tagline: meta.tagline || "", repo: ghRepo(meta.repo), body: body.trim() };
     },
 
-    // ponytail: reads every SKILL.md on each call; store name/description in D1 if users get dozens of skills.
+    // Top-level skills (skills/<name>/SKILL.md) of the ubot, then of the user's common space.
     async skills(id) {
-      const found = await Promise.all(Object.entries(prefixes(pick(id))).map(async ([root, prefix]) => {
-        const { objects } = await env.FILES.list({ prefix: `${prefix}skills/` });
-        const keys = objects.map((o) => o.key).filter((k) => /^skills\/[^/]+\/SKILL\.md$/.test(k.slice(prefix.length)));
-        return Promise.all(keys.map(async (k) => {
-          const { meta } = frontmatter(await (await env.FILES.get(k)).text());
-          return { path: `${root}/${k.slice(prefix.length)}`, name: meta.name || k.split("/").at(-2), description: meta.description || "" };
-        }));
-      }));
-      return found.flat();
+      const { results } = await db.prepare(`SELECT ubot_id IS NULL AS common, path, content FROM docs
+        WHERE (ubot_id = ? OR user_id = ?) AND path GLOB 'skills/*/SKILL.md' AND path NOT GLOB 'skills/*/*/*'
+        ORDER BY common, path`).bind(pick(id).id, userId).all();
+      return results.map((r) => {
+        const { meta } = frontmatter(r.content);
+        return { path: `${r.common ? "common" : "ubot"}/${r.path}`, name: meta.name || r.path.split("/")[1], description: meta.description || "" };
+      });
     },
 
-    // id = null → common space only. ponytail: first 1000 files per space; paginate with list cursors past that.
+    // id = null → common space only.
     async files(id, roots = ["ubot", "common"]) {
-      const p = prefixes(id ? pick(id) : null);
-      const lists = await Promise.all(roots.filter((r) => p[r]).map(async (root) =>
-        (await env.FILES.list({ prefix: p[root] })).objects.map((o) => ({ path: `${root}/${o.key.slice(p[root].length)}`, size: o.size }))));
+      const sp = spaces(id ? pick(id) : null);
+      const lists = await Promise.all(roots.filter((r) => sp[r]).map(async (root) => {
+        const [col, owner] = sp[root];
+        const { results } = await db.prepare(`SELECT path, length(CAST(content AS BLOB)) AS size FROM docs WHERE ${col} = ? ORDER BY path`).bind(owner).all();
+        return results.map((r) => ({ path: `${root}/${r.path}`, size: r.size }));
+      }));
       return lists.flat();
     },
-    // R2 key for a path after access checks.
-    resolve: (id, path, write = false) => key(id ? pick(id) : null, path, write),
     async read(id, path) {
-      const obj = await env.FILES.get(repo.resolve(id, path));
-      if (!obj) throw new Error(`Fichier introuvable : ${path}`);
-      return obj.text();
+      const k = key(id ? pick(id) : null, path);
+      const content = await db.prepare(`SELECT content FROM docs WHERE ${k.col} = ? AND path = ?`).bind(k.owner, k.path).first("content");
+      if (content == null) throw new Error(`Fichier introuvable : ${path}`);
+      return content;
     },
-    write: async (id, path, content) => env.FILES.put(repo.resolve(id, path, true), String(content),
-      { httpMetadata: { contentType: `${path.endsWith(".md") ? "text/markdown" : "text/plain"}; charset=utf-8` } }),
-    remove: async (id, path) => env.FILES.delete(repo.resolve(id, path, true)),
-    canWrite: (id, path) => { try { repo.resolve(id, path, true); return true; } catch { return false; } },
+    async write(id, path, content) {
+      const k = key(id ? pick(id) : null, path, true);
+      await db.prepare(`INSERT INTO docs (${k.col}, path, content) VALUES (?, ?, ?)
+        ON CONFLICT (${k.col}, path) DO UPDATE SET content = excluded.content, updated_at = unixepoch()`).bind(k.owner, k.path, String(content)).run();
+    },
+    async remove(id, path) {
+      const k = key(id ? pick(id) : null, path, true);
+      await db.prepare(`DELETE FROM docs WHERE ${k.col} = ? AND path = ?`).bind(k.owner, k.path).run();
+    },
+    canWrite: (id, path) => { try { key(id ? pick(id) : null, path, true); return true; } catch { return false; } },
 
     async create(id, md) {
       await claim(id);
-      await env.FILES.put(`ubot/${id}/AGENTS.md`, md, { httpMetadata: { contentType: "text/markdown" } });
+      await db.prepare("INSERT INTO docs (ubot_id, path, content) VALUES (?, 'AGENTS.md', ?)").bind(id, md).run();
     },
     async copy(from, id) {
       const src = pick(from);
       await claim(id, src.id);
-      // ponytail: copies the first 1000 objects; paginate when ubot spaces grow past that.
-      const { objects } = await env.FILES.list({ prefix: `ubot/${src.id}/` });
-      await Promise.all(objects.map(async (o) => {
-        const obj = await env.FILES.get(o.key);
-        await env.FILES.put(`ubot/${id}/${o.key.slice(`ubot/${src.id}/`.length)}`, await obj.arrayBuffer(), { httpMetadata: obj.httpMetadata });
-      }));
-      return objects.length;
+      const r = await db.prepare("INSERT INTO docs (ubot_id, path, content) SELECT ?, path, content FROM docs WHERE ubot_id = ?").bind(id, src.id).run();
+      return r.meta.changes;
     },
     async destroy(id) {
-      const u = owned(id);
-      await db.prepare("DELETE FROM ubots WHERE id = ?").bind(u.id).run(); // cascades shares, clears defaults
-      const { objects } = await env.FILES.list({ prefix: `ubot/${u.id}/` });
-      if (objects.length) await env.FILES.delete(objects.map((o) => o.key));
+      await db.prepare("DELETE FROM ubots WHERE id = ?").bind(owned(id).id).run(); // cascades docs and shares, clears defaults
     },
 
     async shares(id) {

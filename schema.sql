@@ -12,8 +12,7 @@ create index if not exists "passkey_userId_idx" on "passkey" ("userId");
 create index if not exists "passkey_credentialID_idx" on "passkey" ("credentialID");
 
 -- ---------- Ubots ----------
--- Ubot = persona + skills + files, all in R2 under ubot/<id>/ (AGENTS.md is the persona).
--- D1 only holds ownership, shares and per-user settings.
+-- Ubot = persona (AGENTS.md) + skills, stored as text in docs. Working files live in the ubot's GitHub repo.
 CREATE TABLE IF NOT EXISTS ubots (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL REFERENCES "user" (id) ON DELETE CASCADE,
@@ -32,4 +31,17 @@ CREATE TABLE IF NOT EXISTS settings (
   user_id TEXT PRIMARY KEY REFERENCES "user" (id) ON DELETE CASCADE,
   default_ubot TEXT REFERENCES ubots (id) ON DELETE SET NULL,
   ask INTEGER NOT NULL DEFAULT 0
+);
+
+-- Text files of a space: a ubot's (AGENTS.md, skills/<name>/...) or a user's common space (skills/<name>/...).
+-- Exactly one owner column is set; deleting the ubot or the user deletes its docs.
+CREATE TABLE IF NOT EXISTS docs (
+  ubot_id TEXT REFERENCES ubots (id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES "user" (id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  content TEXT NOT NULL,
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  CHECK ((ubot_id IS NULL) <> (user_id IS NULL)),
+  UNIQUE (ubot_id, path),
+  UNIQUE (user_id, path)
 );

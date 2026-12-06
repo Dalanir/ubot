@@ -8,6 +8,5 @@
   // nodejs_compat: agents/mcp uses AsyncLocalStorage. global_fetch_strictly_public: required for CIMD clients (ChatGPT, Claude.ai).
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
-  "d1_databases": [{ "binding": "DB", "database_name": "ubot" }],
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "ubot-files" }]
+  "d1_databases": [{ "binding": "DB", "database_name": "ubot" }]
 }
