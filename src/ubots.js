@@ -1,10 +1,8 @@
 // Domain: ubots, spaces, shares, settings. Used by both the MCP server and the web pages.
-// D1: ubots (owner), shares (read-only, live), settings (default ubot, ask-at-start). R2 keys:
-//   ubot/<ubotId>/AGENTS.md, ubot/<ubotId>/skills/<name>/SKILL.md, ubot/<ubotId>/files/...
-//   user/<userId>/common/skills/..., user/<userId>/common/files/...
+// D1: ubots (owner), shares (read-only, live), settings (default ubot, ask-at-start). R2 stores text only:
+//   ubot/<ubotId>/AGENTS.md, ubot/<ubotId>/skills/<name>/..., user/<userId>/common/skills/<name>/...
 // Paths seen by agents and the web: "ubot/..." (a ubot's space) and "common/..." (the current user's common space).
-
-import { mimeOf } from "./blob.js";
+// Any other file (code, docs, data) lives in the ubot's GitHub repo, not here.
 
 export const ID = /^[a-z0-9][a-z0-9-]{1,31}$/;
 
@@ -67,8 +65,11 @@ export async function openRepo(env, userId) {
     if (!prefix || !rest.length || rest.some((p) => p === "" || p === "." || p === "..")) {
       throw new Error("Chemin invalide. Format : ubot/... ou common/...");
     }
+    const sub = rest.join("/");
+    if (!(root === "ubot" && sub === "AGENTS.md") && !(rest[0] === "skills" && rest.length > 2)) {
+      throw new Error("Seuls ubot/AGENTS.md et skills/<nom>/... sont stockés ici. Les autres fichiers vont dans le repo GitHub du ubot.");
+    }
     if (write && root === "ubot") owned(ubot.id);
-    if (write && root === "common" && rest.join("/") === "AGENTS.md") throw new Error("L'espace commun n'a pas d'AGENTS.md.");
     return prefix + rest.join("/");
   };
 
@@ -111,18 +112,15 @@ export async function openRepo(env, userId) {
         (await env.FILES.list({ prefix: p[root] })).objects.map((o) => ({ path: `${root}/${o.key.slice(p[root].length)}`, size: o.size }))));
       return lists.flat();
     },
-    // R2 key for a path after access checks (used for signed links too).
+    // R2 key for a path after access checks.
     resolve: (id, path, write = false) => key(id ? pick(id) : null, path, write),
-    // R2 object (body stream + metadata); head = true skips the body.
-    async get(id, path, head = false) {
-      const k = repo.resolve(id, path);
-      const obj = await (head ? env.FILES.head(k) : env.FILES.get(k));
+    async read(id, path) {
+      const obj = await env.FILES.get(repo.resolve(id, path));
       if (!obj) throw new Error(`Fichier introuvable : ${path}`);
-      return obj;
+      return obj.text();
     },
-    read: async (id, path) => (await repo.get(id, path)).text(),
-    // content: string, ArrayBuffer, File/Blob or stream.
-    write: async (id, path, content) => env.FILES.put(repo.resolve(id, path, true), content, { httpMetadata: { contentType: mimeOf(path) } }),
+    write: async (id, path, content) => env.FILES.put(repo.resolve(id, path, true), String(content),
+      { httpMetadata: { contentType: `${path.endsWith(".md") ? "text/markdown" : "text/plain"}; charset=utf-8` } }),
     remove: async (id, path) => env.FILES.delete(repo.resolve(id, path, true)),
     canWrite: (id, path) => { try { repo.resolve(id, path, true); return true; } catch { return false; } },
 

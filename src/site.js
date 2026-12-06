@@ -1,15 +1,12 @@
-// Web app: ubot gallery, ubot page (persona, files, sharing), common space, file viewer. Plain HTML forms, POST → 303.
+// Web app: ubot gallery, ubot page (persona, skills, sharing), common skills, file viewer. Plain HTML forms, POST → 303.
 import { Marked } from "marked";
 import { accountPage, authFor, authorize, loginPage } from "./auth.js";
-import { asText, blob, isTextType, mimeOf, serve } from "./blob.js";
 import { escape, hue, page, redirect } from "./html.js";
 import { agentsMd, frontmatter, openRepo } from "./ubots.js";
 
 const kb = (n) => (n < 1024 ? `${n} o` : `${(n / 1024).toFixed(1)} Ko`);
 const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v != null)).toString();
 const fileUrl = (ubot, path) => `/file?${qs({ ubot, path })}`;
-const rawUrl = (ubot, path, dl) => `/raw?${qs({ ubot, path, dl: dl ? 1 : null })}`;
-const TEXT_MAX = 1024 * 1024;
 
 // Markdown → HTML. Raw HTML in the file is shown as text, non-web link schemes are dropped,
 // and the file page also forbids scripts via CSP.
@@ -19,7 +16,7 @@ const marked = new Marked({
     if ((t.type === "link" || t.type === "image") && /^[a-z][a-z0-9+.-]*:/i.test(t.href.replace(/[\x00-\x20]/g, "")) && !/^(https?|mailto):/i.test(t.href)) t.href = "#";
   },
 });
-const FILE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; media-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'";
+const FILE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; form-action 'self'; base-uri 'none'";
 const confirmJs = (msg) => `onsubmit="return confirm('${msg}')"`;
 
 function badges(repo, u) {
@@ -31,11 +28,9 @@ function fileTable(files, ubot) {
   return `<table>${files.map((f) => `<tr><td><a href="${escape(fileUrl(ubot, f.path))}">${escape(f.path)}</a></td><td class="num">${kb(f.size)}</td></tr>`).join("")}</table>`;
 }
 
-const newFileForm = (ubot, prefix) => `<form method="post" action="/file" enctype="multipart/form-data" class="inline"><input type="hidden" name="ubot" value="${escape(ubot ?? "")}"><input type="hidden" name="action" value="upload">
-<input name="dir" value="${escape(prefix)}" required size="14"><input type="file" name="files" multiple required><button>⬆️ Envoyer</button></form>
-<details><summary>➕ Nouveau fichier texte</summary>
+const newFileForm = (ubot, prefix) => `<details><summary>➕ Nouvelle skill ou nouveau fichier de skill</summary>
 <form method="post" action="/file" class="stack"><input type="hidden" name="ubot" value="${escape(ubot ?? "")}"><input type="hidden" name="action" value="save">
-<input name="path" value="${escape(prefix)}" required><textarea name="content" placeholder="Contenu (texte, Markdown…)"></textarea><div><button>Créer</button></div></form></details>`;
+<input name="path" value="${escape(prefix)}" required><textarea name="content" placeholder="---&#10;name: …&#10;description: …&#10;---&#10;Instructions de la skill"></textarea><div><button>Créer</button></div></form></details>`;
 
 // ---------- pages ----------
 
@@ -82,7 +77,7 @@ ${escape(s.name)} <span class="muted">${escape(s.email)}</span> <button class="g
   return `<div class="hero"><div class="avatar" style="--h:${hue(id)}">${escape(p.avatar)}</div>
 <div><h1>${escape(p.name)}</h1><p class="muted" style="margin:.2rem 0">${escape(p.tagline)}</p>${badges(repo, u)}${p.repo ? ` <a href="https://github.com/${escape(p.repo)}">🐙 ${escape(p.repo)}</a>` : ""}<br><code class="muted">${escape(origin)}/mcp/${escape(id)}</code></div></div>
 ${u.owned ? "" : `<pre>${escape(p.body)}</pre>`}
-<section><h2>📄 Fichiers du ubot</h2>${fileTable(files, id)}${u.owned ? newFileForm(id, "ubot/files/") : ""}</section>
+<section><h2>📄 Fichiers du ubot</h2>${fileTable(files, id)}${u.owned ? newFileForm(id, "ubot/skills/nom/SKILL.md") : ""}</section>
 <section><h2>🧠 Skills</h2>${skills.map((s) => `<a href="${escape(fileUrl(id, s.path))}">${escape(s.name)}</a> <span class="muted">— ${escape(s.description)}</span>`).join("<br>") || '<p class="muted">Aucune. Ajoute un fichier skills/&lt;nom&gt;/SKILL.md.</p>'}</section>
 ${owner}${sharing}
 <section><h2>🧬 Actions</h2><form method="post" class="inline"><input type="hidden" name="action" value="copy">
@@ -92,34 +87,24 @@ ${u.owned ? `<form method="post" class="inline" ${confirmJs("Supprimer cet ubot 
 }
 
 async function commonPage(repo) {
-  return `<h1>📁 Espace commun</h1><p class="muted">Visible par tous tes ubots (et par les ubots qu'on te partage). Mets les skills dans <code>common/skills/&lt;nom&gt;/SKILL.md</code>.</p>
-${fileTable(await repo.files(null, ["common"]), null)}${newFileForm(null, "common/files/")}`;
+  return `<h1>📁 Espace commun</h1><p class="muted">Skills visibles par tous tes ubots (et par les ubots qu'on te partage), dans <code>common/skills/&lt;nom&gt;/SKILL.md</code>.</p>
+${fileTable(await repo.files(null, ["common"]), null)}${newFileForm(null, "common/skills/nom/SKILL.md")}`;
 }
 
 async function filePage(repo, ubot, path) {
-  const head = await repo.get(ubot, path, true);
-  const ct = head.httpMetadata?.contentType || mimeOf(path);
+  const text = await repo.read(ubot, path);
   const back = ubot ? `/u/${ubot}` : "/common";
-  const raw = escape(rawUrl(ubot, path));
   const writable = repo.canWrite(ubot, path);
   const hidden = `<input type="hidden" name="ubot" value="${escape(ubot ?? "")}"><input type="hidden" name="path" value="${escape(path)}">`;
-  const text = (isTextType(ct) || ct === "application/octet-stream") && head.size <= TEXT_MAX ? asText(await (await repo.get(ubot, path)).arrayBuffer()) : null;
-  const editor = text !== null && writable ? `<form method="post" action="/file">${hidden}<input type="hidden" name="action" value="save"><textarea name="content" style="min-height:24rem">${escape(text)}</textarea><p><button>Enregistrer</button></p></form>` : "";
-
-  let view;
-  if (text !== null && ct === "text/markdown") {
+  const editor = writable ? `<form method="post" action="/file">${hidden}<input type="hidden" name="action" value="save"><textarea name="content" style="min-height:24rem">${escape(text)}</textarea><p><button>Enregistrer</button></p></form>` : "";
+  let view = editor || `<pre>${escape(text)}</pre>`;
+  if (path.endsWith(".md")) {
     const { meta, body } = frontmatter(text);
     view = `${Object.entries(meta).map(([k, v]) => `<span class="badge">${escape(k)} : ${escape(v)}</span>`).join("")}
 <div class="md">${marked.parse(body)}</div>${editor ? `<details><summary>✏️ Modifier</summary>${editor}</details>` : ""}`;
-  } else if (text !== null) view = editor || `<pre>${escape(text)}</pre>`;
-  else if (ct.startsWith("image/")) view = `<img class="media" src="${raw}" alt="">`;
-  else if (ct === "application/pdf") view = `<iframe class="media" src="${raw}"></iframe>`;
-  else if (ct.startsWith("audio/")) view = `<audio controls src="${raw}"></audio>`;
-  else if (ct.startsWith("video/")) view = `<video class="media" controls src="${raw}"></video>`;
-  else view = '<p class="muted">Pas d\'aperçu pour ce type de fichier.</p>';
-
+  }
   return `<p><a href="${escape(back)}">← retour</a></p><h1 style="word-break:break-all">${escape(path)}</h1>
-<p class="muted">${escape(ct)} · ${kb(head.size)}${writable ? "" : " · lecture seule"} · <a href="${escape(rawUrl(ubot, path, true))}">⬇️ Télécharger</a></p>
+${writable ? "" : '<p class="muted">Lecture seule</p>'}
 ${view}
 ${writable ? `<details><summary>🗑️ Supprimer…</summary><form method="post" action="/file">${hidden}<input type="hidden" name="action" value="delete"><button class="danger">Supprimer ce fichier</button></form></details>` : ""}`;
 }
@@ -144,13 +129,6 @@ async function act(repo, path, f) {
   else if (ubotId && a === "copy") { await repo.copy(ubotId, f.new_id); return `/u/${f.new_id}`; }
   else if (ubotId && a === "delete") { await repo.destroy(ubotId); return "/"; }
   else if (path === "/file" && a === "save") { await repo.write(f.ubot || null, f.path, f.content ?? ""); return fileUrl(f.ubot || null, f.path); }
-  else if (path === "/file" && a === "upload") {
-    const files = f.files.filter((x) => typeof x !== "string" && x.name);
-    if (!files.length) throw new Error("Aucun fichier choisi.");
-    const dir = String(f.dir).replace(/\/*$/, "/");
-    for (const file of files) await repo.write(f.ubot || null, dir + file.name.replace(/[\\/]/g, "_"), file);
-    return f.ubot ? `/u/${f.ubot}` : "/common";
-  }
   else if (path === "/file" && a === "delete") { await repo.remove(f.ubot || null, f.path); return f.ubot ? `/u/${f.ubot}` : "/common"; }
   else throw new Error("Action inconnue.");
   return path;
@@ -162,7 +140,6 @@ export const site = {
     const url = new URL(request.url);
     const auth = authFor(env, url.origin);
     if (url.pathname.startsWith("/api/auth/")) return auth.handler(request);
-    if (url.pathname === "/blob") return blob(request, env); // signed link, no session
     const session = await auth.api.getSession({ headers: request.headers });
     if (url.pathname === "/authorize") return authorize(request, env, session);
     if (url.pathname === "/login") return session ? redirect("/") : loginPage(!!env.GITHUB_CLIENT_ID);
@@ -172,22 +149,16 @@ export const site = {
     if (request.method === "POST") {
       // Session cookie is SameSite=Lax; also require a same-origin Origin header against CSRF.
       if (request.headers.get("Origin") !== url.origin) return new Response("Origine refusée", { status: 403 });
-      const fd = await request.formData();
-      const form = Object.fromEntries([...fd].filter(([, v]) => typeof v === "string"));
-      form.files = fd.getAll("files");
+      const form = Object.fromEntries(await request.formData());
       try {
         return redirect(await act(repo, url.pathname, form));
       } catch (e) {
-        const back = url.pathname !== "/file" ? url.pathname : form.action === "upload" ? (form.ubot ? `/u/${form.ubot}` : "/common") : fileUrl(form.ubot || null, form.path);
+        const back = url.pathname !== "/file" ? url.pathname : fileUrl(form.ubot || null, form.path);
         return redirect(`${back}${back.includes("?") ? "&" : "?"}${qs({ err: e.message })}`);
       }
     }
 
     try {
-      if (url.pathname === "/raw") {
-        const path = url.searchParams.get("path") ?? "";
-        return serve(await repo.get(url.searchParams.get("ubot") || null, path), path, url.searchParams.has("dl"));
-      }
       let body;
       if (url.pathname === "/") body = await home(repo, url.origin);
       else if (url.pathname === "/account") body = accountPage(session.user);

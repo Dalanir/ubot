@@ -20,10 +20,9 @@ textarea{width:100%;box-sizing:border-box;min-height:14rem;font-family:ui-monosp
 form.stack{display:grid;gap:.6rem;max-width:30rem}form.inline{display:inline-flex;gap:.4rem;flex-wrap:wrap;align-items:center;margin:.2rem 0}
 table{width:100%;border-collapse:collapse}td{padding:.4rem;border-bottom:1px solid var(--line)}td.num{text-align:right;color:var(--muted)}
 pre{white-space:pre-wrap;background:var(--card);padding:1rem;border-radius:.8rem}code{word-break:break-all}
-.md{background:var(--card);padding:1rem 1.5rem;border-radius:.8rem;overflow-wrap:break-word}.md img,.media{max-width:100%;border-radius:.6rem}
+.md{background:var(--card);padding:1rem 1.5rem;border-radius:.8rem;overflow-wrap:break-word}.md img{max-width:100%;border-radius:.6rem}
 .md table{width:auto}.md th,.md td{border:1px solid var(--line);padding:.3rem .6rem}.md blockquote{border-left:4px solid var(--accent);margin:0;padding-left:1rem;color:var(--muted)}
 .md pre{background:var(--bg)}.md code{background:var(--line);padding:0 .25rem;border-radius:.3rem}.md pre code{background:none}
-iframe.media{width:100%;height:80vh;border:0}
 section{margin:2rem 0}.err{color:#c33;font-weight:600}.ok{color:#2a8}`;
 
 // csp: optional Content-Security-Policy, e.g. no scripts at all on pages that render user content.

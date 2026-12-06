@@ -9,17 +9,18 @@ A ubot is an `AGENTS.md` (who the agent is and how it works) plus `skills/`, opt
 ## Features
 
 - **Ubots**: `AGENTS.md` with frontmatter (`name`, `avatar`, `tagline`, `repo`) + skills (`skills/<name>/SKILL.md`).
-- **Common space** per user: skills and files shared by all of your ubots.
+- **Common skills** per user, available to all of your ubots.
+- **GitHub repo** per ubot (`repo: owner/name`): working files (code, docs, data) live there, not on the server. No file storage, no sync.
 - **Sharing**: share a ubot read-only with another user (live, like a symlink), or copy it (independent fork).
 - **Remote MCP server** with OAuth 2.1 (dynamic client registration and client ID metadata documents).
   - `/mcp` loads your default ubot, `/mcp?ask=1` asks which ubot to use, `/mcp/<ubot>` always loads that one.
   - Each ubot is also exposed as an MCP prompt (`/ubot-<id>` in clients that show prompts).
 - **Accounts**: email/password and passkeys via [Better Auth](https://www.better-auth.com), GitHub sign-in optional.
-- **Files of any type**: Markdown rendered in the browser, images/PDF/audio/video previewed. Agents move binaries with short-lived signed links and `curl`, so content never goes through the conversation.
+- **Web editor** for `AGENTS.md` and skills, with Markdown rendering.
 
 ## Stack
 
-100% Cloudflare: **Workers** (runtime), **D1** (accounts, ubots, shares), **R2** (files), **KV** (OAuth state).
+100% Cloudflare: **Workers** (runtime), **D1** (accounts, ubots, shares), **R2** (`AGENTS.md` and skills), **KV** (OAuth state).
 Built with [`@cloudflare/workers-oauth-provider`](https://github.com/cloudflare/workers-oauth-provider), the [`agents`](https://github.com/cloudflare/agents) MCP handler, Better Auth and `marked`. No build step, plain JavaScript.
 
 ## Run locally
@@ -60,10 +61,9 @@ Optional GitHub sign-in: create a GitHub OAuth app with callback `https://<your-
 
 | Tool | Purpose |
 |---|---|
-| `use_ubot` | Load a ubot persona (instructions, skills, file spaces) |
+| `use_ubot` | Load a ubot persona (instructions, skills, linked repo) |
 | `list_ubots` | List your ubots and the ones shared with you |
-| `list_files`, `read_file`, `write_file` | Browse and edit a ubot's files or your common space |
-| `upload_url`, `download_url` | Signed 10-minute `curl` links for binary or large files |
+| `list_files`, `read_file`, `write_file` | Browse and edit a ubot's `AGENTS.md` and skills, or your common skills |
 | `create_ubot`, `copy_ubot`, `share_ubot` | Manage ubots |
 | `settings` | Default ubot, ask-at-start mode |
 

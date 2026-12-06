@@ -98,25 +98,26 @@ assert.ok((await call(a0, "create_ubot", { id: "Bad Id", agents_md: "" })).err);
 const m = await A.connect(`/mcp/${marcel}`);
 const g = await A.connect(`/mcp/${ginette}`);
 assert.ok(!(await call(g, "write_file", { path: "common/skills/compte-rendu/SKILL.md", content: "---\nname: compte-rendu\ndescription: Rédiger un CR.\n---\n1. Décisions" })).err);
-assert.ok(!(await call(g, "write_file", { path: "common/files/notes.md", content: "# Notes communes" })).err);
-assert.match((await call(m, "read_file", { path: "common/files/notes.md" })).text, /Notes communes/);
+assert.ok(!(await call(g, "write_file", { path: "common/skills/notes/SKILL.md", content: "# Notes communes" })).err);
+assert.match((await call(m, "read_file", { path: "common/skills/notes/SKILL.md" })).text, /Notes communes/);
 assert.match((await A.connect(`/mcp/${marcel}`)).getInstructions(), /common\/skills\/compte-rendu\/SKILL\.md : compte-rendu — Rédiger un CR\./);
 assert.ok((await call(m, "write_file", { path: "common/AGENTS.md", content: "x" })).err);
 
 // Own ubot space: private to that ubot, persona editable.
-assert.ok(!(await call(m, "write_file", { path: "ubot/files/journal.md", content: "Marcel était là" })).err);
-assert.match((await call(m, "list_files")).text, /ubot\/files\/journal.md/);
-assert.ok((await call(g, "read_file", { path: "ubot/files/journal.md" })).err);
+assert.ok(!(await call(m, "write_file", { path: "ubot/skills/journal/SKILL.md", content: "Marcel était là" })).err);
+assert.match((await call(m, "list_files")).text, /ubot\/skills\/journal\/SKILL.md/);
+assert.ok((await call(g, "read_file", { path: "ubot/skills/journal/SKILL.md" })).err);
 assert.ok(!(await call(m, "write_file", { path: "ubot/AGENTS.md", content: "---\nname: Marcel\navatar: 🦉\n---\nTu es Marcel, archiviste." })).err);
 assert.match((await A.connect(`/mcp/${marcel}`)).getInstructions(), /archiviste/);
 assert.match((await call(a0, "use_ubot", { ubot: ginette })).text, /Ginette/);
 assert.ok((await call(m, "read_file", { path: "ubot/../../ubot/x/AGENTS.md" })).err);
-assert.ok((await call(m, "read_file", { path: "user/x/common/files/notes.md" })).err);
+assert.match((await call(m, "write_file", { path: "ubot/files/notes.md", content: "x" })).text, /repo GitHub/); // only AGENTS.md + skills stored
+assert.ok((await call(m, "read_file", { path: "user/x/common/skills/notes/SKILL.md" })).err);
 
 // ---------- sharing (alice → bob) ----------
 
 const p = await A.connect(`/mcp/${pixel}`);
-assert.ok(!(await call(p, "write_file", { path: "ubot/files/palette.md", content: "Corail #FF6F59" })).err);
+assert.ok(!(await call(p, "write_file", { path: "ubot/skills/palette/SKILL.md", content: "Corail #FF6F59" })).err);
 assert.match((await call(p, "share_ubot", { ubot: pixel, user_id: "nobody" })).text, /inconnu/);
 assert.ok(!(await call(p, "share_ubot", { ubot: pixel, user_id: bob.id })).err);
 assert.equal(await B.status(`/mcp/${secret}`), 404);                                    // not shared
@@ -125,17 +126,17 @@ assert.equal(await B.status(`/mcp/${marcel}`), 404);
 const bp = await B.connect(`/mcp/${pixel}`);
 assert.match(bp.getInstructions(), /🎨 Pixel.*partagé par/);
 assert.doesNotMatch(bp.getInstructions(), /compte-rendu/);                              // bob's common, not alice's
-assert.match((await call(bp, "read_file", { path: "ubot/files/palette.md" })).text, /Corail/);
-assert.ok((await call(bp, "read_file", { path: "common/files/notes.md" })).err);
-assert.match((await call(bp, "write_file", { path: "ubot/files/x.md", content: "no" })).text, /lecture seule/);
+assert.match((await call(bp, "read_file", { path: "ubot/skills/palette/SKILL.md" })).text, /Corail/);
+assert.ok((await call(bp, "read_file", { path: "common/skills/notes/SKILL.md" })).err);
+assert.match((await call(bp, "write_file", { path: "ubot/skills/x/SKILL.md", content: "no" })).text, /lecture seule/);
 assert.ok((await call(bp, "write_file", { path: "ubot/AGENTS.md", content: "pwned" })).err);
 assert.ok((await call(bp, "share_ubot", { ubot: pixel, user_id: bob.id })).err);       // only owner shares
-assert.ok(!(await call(bp, "write_file", { path: "common/files/mine.md", content: "à Bob" })).err);
+assert.ok(!(await call(bp, "write_file", { path: "common/skills/mine/SKILL.md", content: "à Bob" })).err);
 assert.match((await call((await B.connect()), "list_ubots")).text, new RegExp(`${pixel}.*partagé par`));
 
 // Live link: owner edits propagate.
-assert.ok(!(await call(p, "write_file", { path: "ubot/files/palette.md", content: "Corail #FF6F59\nMenthe #3EB489" })).err);
-assert.match((await call(bp, "read_file", { path: "ubot/files/palette.md" })).text, /Menthe/);
+assert.ok(!(await call(p, "write_file", { path: "ubot/skills/palette/SKILL.md", content: "Corail #FF6F59\nMenthe #3EB489" })).err);
+assert.match((await call(bp, "read_file", { path: "ubot/skills/palette/SKILL.md" })).text, /Menthe/);
 
 // Copy: independent, owned by bob, writable; original untouched.
 const copy = `pixel-copie-${rnd()}`;
@@ -143,8 +144,8 @@ assert.ok(!(await call(bp, "copy_ubot", { from: pixel, id: copy })).err);
 const bc = await B.connect(`/mcp/${copy}`);
 assert.match(bc.getInstructions(), /Pixel/);
 assert.doesNotMatch(bc.getInstructions(), /partagé par/);
-assert.ok(!(await call(bc, "write_file", { path: "ubot/files/palette.md", content: "Ma palette" })).err);
-assert.match((await call(p, "read_file", { path: "ubot/files/palette.md" })).text, /Corail/);
+assert.ok(!(await call(bc, "write_file", { path: "ubot/skills/palette/SKILL.md", content: "Ma palette" })).err);
+assert.match((await call(p, "read_file", { path: "ubot/skills/palette/SKILL.md" })).text, /Corail/);
 assert.equal(await A.status(`/mcp/${copy}`), 404);
 
 // Revoke.
@@ -185,56 +186,29 @@ assert.match((await A.connect(`/mcp/${webId}`)).getInstructions(), /github\.com\
 assert.match(await (await web(alice.cookie, `/u/${webId}`)).text(), /href="https:\/\/github\.com\/acme\/web"/);
 await web(alice.cookie, `/u/${webId}`, { action: "persona", name: "Webby", avatar: "🕷️", tagline: "Renommé", repo: "javascript:alert(1)", body: "Tu tisses." });
 assert.doesNotMatch((await A.connect(`/mcp/${webId}`)).getInstructions(), /Repo GitHub/);           // invalid repo dropped
-const saved = await web(alice.cookie, "/file", { action: "save", ubot: webId, path: "ubot/files/a <b>.md", content: "<script>x</script>" });
+const saved = await web(alice.cookie, "/file", { action: "save", ubot: webId, path: "ubot/skills/a <b>/SKILL.md", content: "<script>x</script>" });
 assert.equal(saved.status, 303);
 const fileHtml = await (await web(alice.cookie, saved.headers.get("location"))).text();
 assert.match(fileHtml, /&#60;script&#62;x&#60;\/script&#62;/);                                     // escaped
 assert.doesNotMatch(fileHtml, /<script>x/);
-assert.equal((await web(alice.cookie, "/file", { action: "save", path: "common/files/web.md", content: "commun" })).status, 303);
-assert.match(await (await web(alice.cookie, "/common")).text(), /common\/files\/web\.md/);
+assert.equal((await web(alice.cookie, "/file", { action: "save", path: "common/skills/web/SKILL.md", content: "commun" })).status, 303);
+assert.match(await (await web(alice.cookie, "/common")).text(), /common\/skills\/web\/SKILL\.md/);
 assert.equal((await web(bob.cookie, `/u/${webId}`)).status, 404);                                   // not shared with bob
 const refused = await web(bob.cookie, `/u/${copy}`, { action: "share", user_id: "nobody" });
 assert.match(decodeURIComponent(refused.headers.get("location")), /err=Utilisateur\+inconnu/);
 
-// ---------- any file type: upload, typed view, markdown, signed links ----------
+// ---------- markdown rendering ----------
 
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
-const up = new FormData();
-up.set("action", "upload"); up.set("ubot", webId); up.set("dir", "ubot/files");
-up.append("files", new Blob([PNG]), "pic.png");
-up.append("files", new Blob(["---\nname: Doc\n---\n# Titre\n\n<script>alert(1)</script>\n\n[clic](javascript:alert(1)) et **gras**"]), "doc.md");
-const upRes = await fetch(`${BASE}/file`, { method: "POST", redirect: "manual", headers: { cookie: alice.cookie, Origin: BASE }, body: up });
-assert.equal(upRes.headers.get("location"), `/u/${webId}`);
-const mdRes = await web(alice.cookie, `/file?ubot=${webId}&path=ubot/files/doc.md`);
+const md = "---\nname: Doc\n---\n# Titre\n\n<script>alert(1)</script>\n\n[clic](javascript:alert(1)) et **gras**";
+assert.equal((await web(alice.cookie, "/file", { action: "save", ubot: webId, path: "ubot/skills/doc/SKILL.md", content: md })).status, 303);
+const mdRes = await web(alice.cookie, `/file?ubot=${webId}&path=ubot/skills/doc/SKILL.md`);
 const mdHtml = await mdRes.text();
 assert.match(mdHtml, /<h1>Titre<\/h1>[\s\S]*<strong>gras<\/strong>/);                            // rendered
 assert.match(mdHtml, /name : Doc/);                                                               // frontmatter as badges
 assert.doesNotMatch(mdHtml, /<script>alert/);                                                     // raw HTML neutralized
 assert.doesNotMatch(mdHtml, /href="javascript:/i);
 assert.match(mdRes.headers.get("content-security-policy"), /default-src 'none'/);                  // no scripts on file page
-assert.match(await (await web(alice.cookie, `/file?ubot=${webId}&path=ubot/files/pic.png`)).text(), /<img class="media" src="\/raw\?/);
-const rawRes = await web(alice.cookie, `/raw?ubot=${webId}&path=ubot/files/pic.png`);
-assert.equal(rawRes.headers.get("content-type"), "image/png");
-assert.equal(rawRes.headers.get("content-security-policy"), "sandbox");
-assert.deepEqual(Buffer.from(await rawRes.arrayBuffer()), PNG);
-const w = await A.connect(`/mcp/${webId}`);
-const img = await w.callTool({ name: "read_file", arguments: { path: "ubot/files/pic.png" } });
-assert.equal(img.content[0].type, "image");                                                       // model sees the image
-assert.equal(img.content[0].mimeType, "image/png");
-const putCmd = (await call(w, "upload_url", { path: "ubot/files/data.bin" })).text;
-const putUrl = putCmd.match(/"(http[^"]+)"/)[1];
-const blobBytes = Buffer.from([0, 159, 146, 150, 255, 1, 2]);                                      // not UTF-8
-assert.equal((await fetch(putUrl, { method: "PUT", body: blobBytes })).status, 200);
-assert.equal((await fetch(putUrl.replace(/e=\d+/, "e=9999999999"), { method: "PUT", body: "x" })).status, 403); // tampered
-assert.equal((await fetch(putUrl)).status, 403);                                                  // PUT link can't GET
-const binInfo = (await call(w, "read_file", { path: "ubot/files/data.bin" })).text;
-assert.match(binInfo, /application\/octet-stream, 7 o/);
-const getUrl = binInfo.match(/"(http[^"]+)"/)[1];
-assert.deepEqual(Buffer.from(await (await fetch(getUrl)).arrayBuffer()), blobBytes);              // round trip via signed links
-assert.ok(!(await call(w, "share_ubot", { ubot: webId, user_id: bob.id })).err);
-const bw = await B.connect(`/mcp/${webId}`);
-assert.ok((await call(bw, "upload_url", { path: "ubot/files/x" })).err);                          // shared ubot: read-only
-assert.ok(!(await call(bw, "download_url", { path: "ubot/files/data.bin" })).err);                // but downloadable
+assert.equal((await fetch(`${BASE}/blob?k=x`, { redirect: "manual" })).status, 303);                                      // signed links gone (login redirect)
 assert.equal((await web(alice.cookie, `/u/${webId}`, { action: "delete" })).headers.get("location"), "/");
 assert.equal(await A.status(`/mcp/${webId}`), 404);
 
