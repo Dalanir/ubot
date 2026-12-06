@@ -1,0 +1,28 @@
+{
+  "name": "ubot",
+  "version": "0.1.0",
+  "description": "Host AI agent personas (AGENTS.md + skills) and serve them to any MCP client. Runs on Cloudflare Workers.",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@better-auth/passkey": "^1.7.28",
+    "@cloudflare/workers-oauth-provider": "^1.3.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "^0.34.0",
+    "better-auth": "^1.7.28",
+    "marked": "^18.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "wrangler": "^4.168.0"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "node check.js",
+    "db:local": "wrangler d1 execute ubot --local --file schema.sql",
+    "db:remote": "wrangler d1 execute ubot --remote --file schema.sql"
+  },
+  "private": true
+}

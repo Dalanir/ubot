@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local dev. In production use `wrangler secret put <NAME>`.
+# Generate with: openssl rand -base64 32
+BETTER_AUTH_SECRET=
+# Optional: "Sign in with GitHub" (OAuth app callback: <origin>/api/auth/callback/github)
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
