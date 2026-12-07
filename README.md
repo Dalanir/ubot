@@ -76,6 +76,16 @@ Optional GitHub sign-in: create a GitHub OAuth app with callback `https://<your-
 | `create_ubot`, `copy_ubot`, `share_ubot` | Manage ubots |
 | `settings` | Default ubot, ask-at-start mode |
 
+## Default ubot per folder
+
+`/mcp/<id>` always loads that ubot, so a project-level MCP entry with the same name as your global one pins a folder to a ubot. With Claude Code, from that folder:
+
+```sh
+claude mcp add -s local --transport http ubot https://<your-worker>/mcp/<id>   # or -s project to share it via .mcp.json
+```
+
+Just ask your agent to do it: the MCP instructions tell it how.
+
 ## Local instructions take precedence
 
 MCP clients load a local `CLAUDE.md` / `AGENTS.md` with higher priority than MCP instructions. When one conflicts with the loaded ubot, the agent is told to warn you once so you can remove it or start from another folder.

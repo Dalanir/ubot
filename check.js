@@ -158,6 +158,7 @@ assert.ok((await call(a0, "settings", { default_ubot: "nope" })).err);
 assert.match((await A.connect()).getInstructions(), /demande à l'utilisateur/);                // setting on
 assert.match((await A.connect("/mcp?ask=0")).getInstructions(), /Ubot actif : 🦉 Marcel/);      // per-client override
 assert.match((await A.connect("/mcp?ask=0")).getInstructions(), /prend le pas sur le ubot Marcel/); // local-instructions conflict warning
+assert.match((await A.connect("/mcp?ask=1")).getInstructions(), /claude mcp add -s local --transport http ubot http:\/\/[^ ]+\/mcp\/<id>/); // per-folder default help
 assert.match((await A.connect(`/mcp/${ginette}`)).getInstructions(), /Ubot actif : 🦊 Ginette/); // explicit ubot never asks
 assert.ok(!(await call(a0, "settings", { ask_at_start: false })).err);
 assert.match((await A.connect()).getInstructions(), /Ubot actif : 🦉 Marcel/);                   // new default

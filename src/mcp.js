@@ -8,7 +8,7 @@ import { openRepo } from "./ubots.js";
 const text = (t) => ({ content: [{ type: "text", text: t }] });
 const fail = (e) => ({ ...text(String(e?.message ?? e)), isError: true });
 
-async function card(repo, id) {
+async function card(repo, id, origin) {
   const u = repo.pick(id);
   const [p, sk] = await Promise.all([repo.persona(id), repo.skills(id)]);
   return [
@@ -43,6 +43,8 @@ async function card(repo, id) {
     "Si ton contexte contient aussi des instructions de projet locales (CLAUDE.md, AGENTS.md, .cursorrules, etc.) qui définissent un autre rôle, ton ou façon de travailler que ce ubot, dis-le à l'utilisateur dès ta première réponse, une seule fois :",
     `« ⚠️ Le fichier <chemin> de ce dossier prend le pas sur le ubot ${p.name}. Pour n'utiliser que le ubot : 1) supprime ou commente ce fichier (ou renomme-le), ou 2) lance la session depuis un dossier sans ce fichier. »`,
     "Remplace <chemin> par le vrai chemin. S'il n'y a pas d'instructions locales, ou qu'elles ne concernent que des outils sans contredire le ubot, ne dis rien.",
+    "",
+    ...defaultsHelp(origin),
   ].join("\n");
 }
 
@@ -53,7 +55,17 @@ async function ubotList(repo, activeId) {
   }))).join("\n");
 }
 
-async function chooser(repo) {
+// How to change which ubot loads, globally or for one folder. The server can't see the client's config, so the model does it.
+const defaultsHelp = (origin) => [
+  "## Changer le ubot chargé par défaut",
+  "- Partout : outil settings (default_ubot).",
+  "- Pour un dossier seulement : l'URL " + origin + "/mcp/<id> charge toujours ce ubot. Ajoute-la dans la config MCP du projet, sous le même nom que l'entrée globale (souvent \"ubot\", vérifie avec `claude mcp list`) pour qu'elle la remplace :",
+  "  - Claude Code, depuis ce dossier : `claude mcp add -s local --transport http ubot " + origin + "/mcp/<id>` (privé ; -s project = .mcp.json partagé avec le repo).",
+  "  - Autres clients : leur fichier MCP de projet (ex. Cursor .cursor/mcp.json).",
+  "  Puis l'utilisateur redémarre la session ; une connexion peut être redemandée.",
+];
+
+async function chooser(repo, origin) {
   return [
     "# Ubot : choix du ubot",
     "Avant toute autre chose, demande à l'utilisateur quel ubot il veut utiliser pour cette session, parmi :",
@@ -61,12 +73,14 @@ async function chooser(repo) {
     "",
     "Puis appelle use_ubot avec l'id choisi et suis le persona retourné pour toute la conversation.",
     "Passe ensuite ce même id en paramètre ubot à list_files / read_file / write_file.",
+    "",
+    ...defaultsHelp(origin),
   ].join("\n");
 }
 
-async function buildServer(repo, activeId, ask) {
+async function buildServer(repo, activeId, ask, origin) {
   // Clients that honor `instructions` get the persona (or the chooser) with zero tool calls.
-  const server = new McpServer({ name: "ubot", version: "0.6.0" }, { instructions: await (ask ? chooser(repo) : card(repo, activeId)) });
+  const server = new McpServer({ name: "ubot", version: "0.6.0" }, { instructions: await (ask ? chooser(repo, origin) : card(repo, activeId, origin)) });
 
   const ubotArg = z.string().optional().describe(`Id du ubot. Défaut : ${activeId}`);
   const tool = (name, description, shape, fn) => server.registerTool(name, { description, inputSchema: z.object(shape) },
@@ -75,7 +89,7 @@ async function buildServer(repo, activeId, ask) {
   tool("use_ubot", ask
     ? "CALL THIS FIRST, after asking the user which ubot to use (see list_ubots). Loads the ubot persona (AGENTS.md, skills, linked GitHub repo); follow it for the rest of the conversation."
     : `CALL THIS FIRST in every session. Loads the ubot persona (AGENTS.md, skills, linked GitHub repo); follow it for the rest of the conversation. Default ubot: ${activeId}.`,
-  { ubot: ubotArg }, ({ ubot = activeId }) => card(repo, ubot));
+  { ubot: ubotArg }, ({ ubot = activeId }) => card(repo, ubot, origin));
 
   tool("list_ubots", "List the ubots you own or that are shared with you.", {}, () => ubotList(repo, ask ? null : activeId));
 
@@ -127,7 +141,7 @@ async function buildServer(repo, activeId, ask) {
     if (seen.has(name)) name += `-${u.id.slice(0, 8)}`;
     seen.add(name);
     server.registerPrompt(name, { description: `Incarner ${p.name}` }, async () => ({
-      messages: [{ role: "user", content: { type: "text", text: await card(repo, u.id) } }],
+      messages: [{ role: "user", content: { type: "text", text: await card(repo, u.id, origin) } }],
     }));
   }
   return server;
@@ -144,7 +158,7 @@ export const mcpApi = {
     const ask = !explicit && (askParam === null ? repo.settings.ask : askParam === "1" || askParam === "true");
     // createMcpHandler serves one exact route, so /mcp/<ubot> is forwarded as /mcp.
     url.pathname = "/mcp";
-    const server = await buildServer(repo, activeId, ask);
+    const server = await buildServer(repo, activeId, ask, url.origin);
     return createMcpHandler(() => server)(new Request(url, request), env, ctx);
   },
 };
