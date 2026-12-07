@@ -2,6 +2,7 @@
 import { AuthorizationError, CimdFetchError } from "@cloudflare/workers-oauth-provider";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { escape, page } from "./html.js";
 import { starterUbot } from "./ubots.js";
 
@@ -15,7 +16,14 @@ export const authFor = (env, origin) => auths.get(origin) ?? auths.set(origin, b
   socialProviders: env.GITHUB_CLIENT_ID ? { github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } } : {},
   rateLimit: { enabled: true, storage: "database" },
   plugins: [passkey({ rpName: "Ubot" })],
-  databaseHooks: { user: { create: { after: (user) => starterUbot(env, user.id) } } },
+  // No public sign-up: every path (email, GitHub) creates users here, so the allowlist is checked once. "*" = open (dev).
+  databaseHooks: { user: { create: {
+    before: async (user) => {
+      const allowed = (env.SIGNUP_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase());
+      if (!allowed.includes("*") && !allowed.includes(user.email.toLowerCase())) throw new APIError("FORBIDDEN", { message: "Inscriptions fermées." });
+    },
+    after: (user) => starterUbot(env, user.id),
+  } } },
 })).get(origin);
 
 // ---------- pages ----------
@@ -37,16 +45,15 @@ export function loginPage(github) {
 <form id="f" class="stack">
 <input name="email" type="email" placeholder="Email" autocomplete="username webauthn" required>
 <input name="password" type="password" placeholder="Mot de passe (10 caractères min.)" autocomplete="current-password" required>
-<div><button value="in">Se connecter</button> <button value="up" class="ghost">Créer un compte</button></div>
+<div><button>Se connecter</button></div>
 </form>
 <p><button id="pk" class="ghost">🔑 Passkey</button> ${github ? '<button id="gh" class="ghost">GitHub</button>' : ""}</p>
 ${clientJs}<script>
 const q = new URLSearchParams(location.search).get("next");
 const next = q && q.startsWith("/") && !q.startsWith("//") ? q : "/";
-f.onsubmit = run(async (e) => {
+f.onsubmit = run(async () => {
   const { email, password } = Object.fromEntries(new FormData(f));
-  if (e.submitter.value === "up") await api("/sign-up/email", { email, password, name: email.split("@")[0] });
-  else await api("/sign-in/email", { email, password });
+  await api("/sign-in/email", { email, password });
   location = next;
 });
 pk.onclick = run(async () => {

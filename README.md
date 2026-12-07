@@ -15,7 +15,7 @@ A ubot is an `AGENTS.md` (who the agent is and how it works) plus `skills/`, opt
 - **Remote MCP server** with OAuth 2.1 (dynamic client registration and client ID metadata documents).
   - `/mcp` loads your default ubot, `/mcp?ask=1` asks which ubot to use, `/mcp/<ubot>` always loads that one.
   - Each ubot is also exposed as an MCP prompt (`/ubot-<id>` in clients that show prompts).
-- **Accounts**: email/password and passkeys via [Better Auth](https://www.better-auth.com), GitHub sign-in optional.
+- **Accounts**: email/password and passkeys via [Better Auth](https://www.better-auth.com), GitHub sign-in optional. No public sign-up: only emails listed in `SIGNUP_EMAILS` can create an account.
 - **Web editor** for `AGENTS.md` and skills, with Markdown rendering.
 
 ## Stack
@@ -34,7 +34,14 @@ npm run db:local                 # create the local D1 schema
 npm run dev                      # http://localhost:8787
 ```
 
-Sign up at http://localhost:8787, then add the MCP server to your client, for example with Claude Code:
+Create an account (the example `.dev.vars` sets `SIGNUP_EMAILS=*`, open to anyone locally):
+
+```sh
+curl -X POST http://localhost:8787/api/auth/sign-up/email -H 'Content-Type: application/json' -H 'Origin: http://localhost:8787' \
+  -d '{"email":"you@example.com","password":"at-least-10-chars","name":"You"}'
+```
+
+Sign in at http://localhost:8787, then add the MCP server to your client, for example with Claude Code:
 
 ```sh
 claude mcp add --transport http ubot http://localhost:8787/mcp
@@ -51,6 +58,7 @@ npm run check
 ```sh
 npx wrangler login
 npx wrangler secret put BETTER_AUTH_SECRET
+npx wrangler secret put SIGNUP_EMAILS   # who may create an account, e.g. you@example.com,friend@example.com
 npm run deploy        # D1 and KV are provisioned on first deploy
 npm run db:remote     # create the D1 schema in production
 ```

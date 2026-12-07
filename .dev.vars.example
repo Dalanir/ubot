@@ -4,3 +4,5 @@ BETTER_AUTH_SECRET=
 # Optional: "Sign in with GitHub" (OAuth app callback: <origin>/api/auth/callback/github)
 GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
+# Who may create an account: comma-separated emails, or * for anyone (dev only). Empty = nobody.
+SIGNUP_EMAILS=*

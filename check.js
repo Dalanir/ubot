@@ -209,6 +209,7 @@ assert.doesNotMatch(mdHtml, /<script>alert/);                                   
 assert.doesNotMatch(mdHtml, /href="javascript:/i);
 assert.match(mdRes.headers.get("content-security-policy"), /default-src 'none'/);                  // no scripts on file page
 assert.equal((await fetch(`${BASE}/blob?k=x`, { redirect: "manual" })).status, 303);                                      // signed links gone (login redirect)
+assert.doesNotMatch(await (await fetch(`${BASE}/login`)).text(), /sign-up|Créer un compte/);                               // no sign-up on the page
 assert.equal((await web(alice.cookie, `/u/${webId}`, { action: "delete" })).headers.get("location"), "/");
 assert.equal(await A.status(`/mcp/${webId}`), 404);
 assert.ok(!(await call(a0, "create_ubot", { id: webId, agents_md: "---\nname: Re\n---\nx" })).err); // same id again
