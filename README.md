@@ -14,7 +14,8 @@ A ubot is an `AGENTS.md` (who the agent is and how it works) plus `skills/`, opt
 - **Sharing**: share a ubot read-only with another user (live, like a symlink), or copy it (independent fork).
 - **Remote MCP server** with OAuth 2.1 (dynamic client registration and client ID metadata documents).
   - `/mcp` loads your default ubot, `/mcp?ask=1` asks which ubot to use, `/mcp/<ubot>` always loads that one.
-  - Each ubot is also exposed as an MCP prompt (`/ubot-<id>` in clients that show prompts).
+  - Each ubot is also exposed as an MCP prompt (`/ubot-<name>` in clients that show prompts).
+- **Ids** are random UUIDs; a ubot's name lives in its `AGENTS.md` and can change freely.
 - **Accounts**: email/password and passkeys via [Better Auth](https://www.better-auth.com), GitHub sign-in optional. No public sign-up: only emails listed in `SIGNUP_EMAILS` can create an account.
 - **Web editor** for `AGENTS.md` and skills, with Markdown rendering.
 

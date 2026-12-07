@@ -92,13 +92,16 @@ async function buildServer(repo, activeId, ask) {
     });
 
   tool("create_ubot", "Create a new ubot you own. agents_md is its AGENTS.md (frontmatter name/avatar/tagline, optional repo: owner/name for its GitHub repo, then instructions).",
-    { id: z.string(), agents_md: z.string() }, async ({ id, agents_md }) => {
-      await repo.create(id, agents_md);
+    { agents_md: z.string() }, async ({ agents_md }) => {
+      const id = await repo.create(agents_md);
       return `Ubot créé : ${id}. URL MCP : /mcp/${id}`;
     });
 
   tool("copy_ubot", "Copy a ubot (yours or shared with you) into a new, independent ubot you own.",
-    { from: z.string(), id: z.string() }, async ({ from, id }) => `Copie de ${from} créée : ${id} (${await repo.copy(from, id)} fichiers). URL MCP : /mcp/${id}`);
+    { from: z.string() }, async ({ from }) => {
+      const { id, files } = await repo.copy(from);
+      return `Ubot créé : ${id} (copie de ${from}, ${files} fichiers). URL MCP : /mcp/${id}`;
+    });
 
   tool("share_ubot", "Share one of your ubots with another user (live, read-only), or revoke with revoke=true. user_id is shown on their account page.",
     { ubot: z.string(), user_id: z.string(), revoke: z.boolean().optional() }, async ({ ubot, user_id, revoke }) => {
@@ -116,9 +119,14 @@ async function buildServer(repo, activeId, ask) {
       return `Ubot par défaut : ${s.default_ubot ?? "(aucun)"}\nAu démarrage : ${s.ask ? "demander quel ubot utiliser" : "charger l'ubot par défaut"}`;
     });
 
-  // One prompt per ubot: "/ubot-marcel" in clients that surface prompts.
+  // One prompt per ubot, named after it: "/ubot-marcel" in clients that surface prompts. Same name twice → id suffix.
+  const seen = new Set();
   for (const u of Object.values(repo.ubots)) {
-    server.registerPrompt(`ubot-${u.id}`, { description: `Incarner ${u.id}` }, async () => ({
+    const p = await repo.persona(u.id);
+    let name = `ubot-${p.name.normalize("NFD").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "sans-nom"}`;
+    if (seen.has(name)) name += `-${u.id.slice(0, 8)}`;
+    seen.add(name);
+    server.registerPrompt(name, { description: `Incarner ${p.name}` }, async () => ({
       messages: [{ role: "user", content: { type: "text", text: await card(repo, u.id) } }],
     }));
   }

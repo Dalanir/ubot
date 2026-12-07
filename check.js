@@ -83,16 +83,13 @@ const B = asUser(await mcpToken(bob.cookie));
 
 // New account: starter ubot, default.
 const a0 = await A.connect();
-assert.match(a0.getInstructions(), /🤖 Assistant \(ubot-[0-9a-f]{8}\)/);
+assert.match(a0.getInstructions(), /🤖 Assistant \([0-9a-f-]{36}\)/);
 
-const marcel = `marcel-${rnd()}`, ginette = `ginette-${rnd()}`, pixel = `pixel-${rnd()}`, secret = `secret-${rnd()}`;
-const create = async (id, name, avatar) => assert.ok(!(await call(a0, "create_ubot", { id, agents_md: `---\nname: ${name}\navatar: ${avatar}\n---\nTu es ${name}.` })).err);
-await create(marcel, "Marcel", "🦉");
-await create(ginette, "Ginette", "🦊");
-await create(pixel, "Pixel", "🎨");
-await create(secret, "Secret", "🔒");
-assert.match((await call(a0, "create_ubot", { id: marcel, agents_md: "" })).text, /déjà pris/);
-assert.ok((await call(a0, "create_ubot", { id: "Bad Id", agents_md: "" })).err);
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+const idIn = (text) => text.match(UUID)?.[0];
+const create = async (name, avatar) => idIn((await call(a0, "create_ubot", { agents_md: `---\nname: ${name}\navatar: ${avatar}\n---\nTu es ${name}.` })).text);
+const marcel = await create("Marcel", "🦉"), ginette = await create("Ginette", "🦊"), pixel = await create("Pixel", "🎨"), secret = await create("Secret", "🔒");
+assert.ok(marcel && ginette && pixel && secret && new Set([marcel, ginette, pixel, secret]).size === 4); // ids are server-made UUIDs
 
 // Common space: shared by all of a user's ubots, skills listed in instructions.
 const m = await A.connect(`/mcp/${marcel}`);
@@ -139,8 +136,8 @@ assert.ok(!(await call(p, "write_file", { path: "ubot/skills/palette/SKILL.md", 
 assert.match((await call(bp, "read_file", { path: "ubot/skills/palette/SKILL.md" })).text, /Menthe/);
 
 // Copy: independent, owned by bob, writable; original untouched.
-const copy = `pixel-copie-${rnd()}`;
-assert.ok(!(await call(bp, "copy_ubot", { from: pixel, id: copy })).err);
+const copy = idIn((await call(bp, "copy_ubot", { from: pixel })).text);
+assert.ok(copy && copy !== pixel);
 const bc = await B.connect(`/mcp/${copy}`);
 assert.match(bc.getInstructions(), /Pixel/);
 assert.doesNotMatch(bc.getInstructions(), /partagé par/);
@@ -175,9 +172,10 @@ const homeHtml = await (await web(alice.cookie, "/")).text();
 assert.match(homeHtml, /🦉/);
 assert.match(homeHtml, new RegExp(`href="/u/${pixel}"`));
 assert.equal((await fetch(`${BASE}/`, { method: "POST", headers: { cookie: alice.cookie }, body: new URLSearchParams({ action: "settings" }) })).status, 403); // no Origin
-const webId = `web-${rnd()}`;
-const created = await web(alice.cookie, "/", { action: "create", id: webId, name: "Webby", avatar: "🕸️", tagline: "Né sur le web" });
+const created = await web(alice.cookie, "/", { action: "create", name: "Webby", avatar: "🕸️", tagline: "Né sur le web" });
+const webId = idIn(created.headers.get("location"));
 assert.equal(created.headers.get("location"), `/u/${webId}`);
+assert.match(await (await web(alice.cookie, "/")).text(), new RegExp(`<option value="${marcel}"[^>]*>🦉 Marcel</option>`)); // names, not ids
 assert.match(await (await web(alice.cookie, `/u/${webId}`)).text(), /Webby[\s\S]*Né sur le web/);
 await web(alice.cookie, `/u/${webId}`, { action: "persona", name: "Webby", avatar: "🕷️", tagline: "Renommé", body: "Tu tisses." });
 assert.match((await A.connect(`/mcp/${webId}`)).getInstructions(), /🕷️ Webby[\s\S]*Tu tisses\./);
@@ -212,11 +210,9 @@ assert.equal((await fetch(`${BASE}/blob?k=x`, { redirect: "manual" })).status, 3
 assert.doesNotMatch(await (await fetch(`${BASE}/login`)).text(), /sign-up|Créer un compte/);                               // no sign-up on the page
 assert.equal((await web(alice.cookie, `/u/${webId}`, { action: "delete" })).headers.get("location"), "/");
 assert.equal(await A.status(`/mcp/${webId}`), 404);
-assert.ok(!(await call(a0, "create_ubot", { id: webId, agents_md: "---\nname: Re\n---\nx" })).err); // same id again
-assert.doesNotMatch((await call(await A.connect(`/mcp/${webId}`), "list_files")).text, /skills\/doc/); // old docs cascaded away
 
 const prompts = (await a0.listPrompts()).prompts.map((x) => x.name);
-assert.ok(prompts.includes(`ubot-${marcel}`) && prompts.includes(`ubot-${pixel}`));
+assert.ok(prompts.includes("ubot-marcel") && prompts.includes("ubot-pixel"));
 assert.equal((await fetch(`${BASE}/mcp`, { method: "POST", headers: { Authorization: "Bearer nope" } })).status, 401);
 console.log("OK");
 process.exit(0);

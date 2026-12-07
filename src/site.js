@@ -35,17 +35,14 @@ const newFileForm = (ubot, prefix) => `<details><summary>➕ Nouvelle skill ou n
 // ---------- pages ----------
 
 async function home(repo, origin) {
-  const cards = await Promise.all(Object.values(repo.ubots).map(async (u) => {
-    const p = await repo.persona(u.id);
-    return `<a class="card" href="/u/${escape(u.id)}"><div class="avatar" style="--h:${hue(u.id)}">${escape(p.avatar)}</div>
-<strong>${escape(p.name)}</strong> <span class="muted">${escape(u.id)}</span><br>${escape(p.tagline)}<br>${badges(repo, u)}</a>`;
-  }));
-  const options = Object.keys(repo.ubots).map((id) => `<option ${id === repo.defaultId ? "selected" : ""}>${escape(id)}</option>`).join("");
+  const list = await Promise.all(Object.values(repo.ubots).map(async (u) => ({ u, p: await repo.persona(u.id) })));
+  const cards = list.map(({ u, p }) => `<a class="card" href="/u/${escape(u.id)}"><div class="avatar" style="--h:${hue(u.id)}">${escape(p.avatar)}</div>
+<strong>${escape(p.name)}</strong><br>${escape(p.tagline)}<br>${badges(repo, u)}</a>`);
+  const options = list.map(({ u, p }) => `<option value="${escape(u.id)}" ${u.id === repo.defaultId ? "selected" : ""}>${escape(`${p.avatar} ${p.name}`)}</option>`).join("");
   return `<h1>Tes ubots</h1>
 <div class="grid">${cards.join("") || '<p class="muted">Aucun ubot pour l\'instant.</p>'}</div>
 <section><h2>➕ Nouveau ubot</h2>
 <form method="post" class="stack"><input type="hidden" name="action" value="create">
-<input name="id" placeholder="id (ex. marcel) : a-z, 0-9, tirets" pattern="[a-z0-9][a-z0-9\\-]{1,31}" required>
 <div style="display:flex;gap:.5rem"><input name="avatar" placeholder="🦉" maxlength="8" style="width:4rem"><input name="name" placeholder="Nom" required style="flex:1"></div>
 <input name="tagline" placeholder="Une phrase qui le résume"><div><button>Créer</button></div></form></section>
 <section><h2>🚀 Au démarrage d'une session MCP</h2>
@@ -81,7 +78,7 @@ ${u.owned ? "" : `<pre>${escape(p.body)}</pre>`}
 <section><h2>🧠 Skills</h2>${skills.map((s) => `<a href="${escape(fileUrl(id, s.path))}">${escape(s.name)}</a> <span class="muted">— ${escape(s.description)}</span>`).join("<br>") || '<p class="muted">Aucune. Ajoute un fichier skills/&lt;nom&gt;/SKILL.md.</p>'}</section>
 ${owner}${sharing}
 <section><h2>🧬 Actions</h2><form method="post" class="inline"><input type="hidden" name="action" value="copy">
-<input name="new_id" value="${escape(id)}-copie" required><button class="ghost">Copier dans mes ubots</button></form>
+<button class="ghost">Copier dans mes ubots</button></form>
 ${u.owned && id !== repo.defaultId ? '<form method="post" class="inline"><input type="hidden" name="action" value="default"><button class="ghost">⭐ Définir par défaut</button></form>' : ""}
 ${u.owned ? `<form method="post" class="inline" ${confirmJs("Supprimer cet ubot et tous ses fichiers ?")}><input type="hidden" name="action" value="delete"><button class="danger">Supprimer</button></form>` : ""}</section>`;
 }
@@ -115,8 +112,7 @@ async function act(repo, path, f) {
   const a = f.action;
   const ubotId = path.startsWith("/u/") ? decodeURIComponent(path.slice(3)) : null;
   if (path === "/" && a === "create") {
-    await repo.create(f.id, agentsMd({ name: f.name, avatar: f.avatar || "🤖", tagline: f.tagline, body: `Tu es ${f.name}.` }));
-    return `/u/${f.id}`;
+    return `/u/${await repo.create(agentsMd({ name: f.name, avatar: f.avatar || "🤖", tagline: f.tagline, body: `Tu es ${f.name}.` }))}`;
   }
   if (path === "/" && a === "settings") {
     await repo.configure({ default_ubot: f.default_ubot, ask: f.ask === "1" });
@@ -126,7 +122,7 @@ async function act(repo, path, f) {
   else if (ubotId && a === "share") await repo.share(ubotId, f.user_id.trim());
   else if (ubotId && a === "unshare") await repo.unshare(ubotId, f.user_id);
   else if (ubotId && a === "default") await repo.configure({ default_ubot: ubotId });
-  else if (ubotId && a === "copy") { await repo.copy(ubotId, f.new_id); return `/u/${f.new_id}`; }
+  else if (ubotId && a === "copy") return `/u/${(await repo.copy(ubotId)).id}`;
   else if (ubotId && a === "delete") { await repo.destroy(ubotId); return "/"; }
   else if (path === "/file" && a === "save") { await repo.write(f.ubot || null, f.path, f.content ?? ""); return fileUrl(f.ubot || null, f.path); }
   else if (path === "/file" && a === "delete") { await repo.remove(f.ubot || null, f.path); return f.ubot ? `/u/${f.ubot}` : "/common"; }

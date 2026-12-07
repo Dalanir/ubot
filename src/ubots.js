@@ -4,8 +4,6 @@
 // Paths seen by agents and the web: "ubot/..." (a ubot's space) and "common/..." (the current user's common space).
 // Any other file (code, docs, data) lives in the ubot's GitHub repo, not here.
 
-export const ID = /^[a-z0-9][a-z0-9-]{1,31}$/;
-
 const STARTER = { name: "Assistant", avatar: "🤖", tagline: "Ton premier ubot", body: "Tu es l'assistant personnel de l'utilisateur. Réponds de façon concise.\nPour te personnaliser, modifie ubot/AGENTS.md avec write_file." };
 
 // Minimal "key: value" frontmatter, enough for AGENTS.md and SKILL.md.
@@ -25,7 +23,7 @@ export const agentsMd = ({ name, avatar, tagline, repo, body }) =>
 
 // Every new account gets one ubot, set as default, so /mcp works right after sign-up.
 export async function starterUbot(env, userId) {
-  const id = `ubot-${crypto.randomUUID().slice(0, 8)}`;
+  const id = crypto.randomUUID();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO ubots (id, owner_id) VALUES (?, ?)").bind(id, userId),
     env.DB.prepare("INSERT INTO settings (user_id, default_ubot) VALUES (?, ?)").bind(userId, id),
@@ -75,14 +73,11 @@ export async function openRepo(env, userId) {
     return { col: space[0], owner: space[1], path: sub };
   };
 
-  const claim = async (id, forkedFrom = null) => {
-    if (!ID.test(id)) throw new Error("Id invalide : 2 à 32 caractères, a-z, 0-9, tirets.");
-    try {
-      await db.prepare("INSERT INTO ubots (id, owner_id, forked_from) VALUES (?, ?, ?)").bind(id, userId, forkedFrom).run();
-    } catch (e) {
-      if (/UNIQUE/.test(e.message)) throw new Error(`Id déjà pris : ${id}`);
-      throw e;
-    }
+  // Ids are random UUIDs: global, never chosen by users (no squatting, no "already taken" leak). The name lives in AGENTS.md.
+  const claim = async (forkedFrom = null) => {
+    const id = crypto.randomUUID();
+    await db.prepare("INSERT INTO ubots (id, owner_id, forked_from) VALUES (?, ?, ?)").bind(id, userId, forkedFrom).run();
+    return id;
   };
 
   const repo = {
@@ -132,15 +127,16 @@ export async function openRepo(env, userId) {
     },
     canWrite: (id, path) => { try { key(id ? pick(id) : null, path, true); return true; } catch { return false; } },
 
-    async create(id, md) {
-      await claim(id);
+    async create(md) {
+      const id = await claim();
       await db.prepare("INSERT INTO docs (ubot_id, path, content) VALUES (?, 'AGENTS.md', ?)").bind(id, md).run();
+      return id;
     },
-    async copy(from, id) {
+    async copy(from) {
       const src = pick(from);
-      await claim(id, src.id);
+      const id = await claim(src.id);
       const r = await db.prepare("INSERT INTO docs (ubot_id, path, content) SELECT ?, path, content FROM docs WHERE ubot_id = ?").bind(id, src.id).run();
-      return r.meta.changes;
+      return { id, files: r.meta.changes };
     },
     async destroy(id) {
       await db.prepare("DELETE FROM ubots WHERE id = ?").bind(owned(id).id).run(); // cascades docs and shares, clears defaults
